@@ -54,6 +54,9 @@ class SummarizerNode:
         state = strict_state(state, "summarizer")
         if not (self.ctx.data_engine and state.current_step_id):
             return {}
+        # Skip background visual summarizer in live mobile mode to preserve API rate limits and eliminate delay
+        if getattr(self.ctx, "ws_connection", None) is not None or getattr(getattr(self.ctx, "execution_setup", None), "disable_midway_checks", False):
+            return {}
         try:
             self._dispatch_visual_summary(state)
         except Exception as e:

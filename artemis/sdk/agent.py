@@ -213,7 +213,11 @@ class Agent:
         retry_wait_seconds: int = 5,
     ):
 
-        if os.environ.get("ARTEMIS_CLOUD_MODE") != "1" and not which("adb"):
+        if (
+            os.environ.get("ARTEMIS_CLOUD_MODE") != "1"
+            and os.environ.get("ARTEMIS_MOBILE_MODE") != "1"
+            and not which("adb")
+        ):
             raise ExecutableNotFoundError("adb")
 
         if self._initialized:
@@ -303,11 +307,11 @@ class Agent:
             client = genai.Client(api_key=key)
 
             # 2. Pre-warm LangChain client
-            chat = ChatGoogleGenerativeAI(model="gemini-3.8-flash", google_api_key=key)
+            chat = ChatGoogleGenerativeAI(model="gemini-3.5-flash", google_api_key=key)
 
             # Fire both calls concurrently in the background
             await asyncio.gather(
-                client.aio.models.count_tokens(model="gemini-3.8-flash", contents="ping"),
+                client.aio.models.count_tokens(model="gemini-3.5-flash", contents="ping"),
                 chat.ainvoke("ping"),
                 return_exceptions=True,
             )

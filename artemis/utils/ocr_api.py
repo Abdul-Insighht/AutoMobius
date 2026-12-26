@@ -35,7 +35,7 @@ def is_ocr_configured() -> bool:
     ocr_secret = settings.get_api_key("ocr")
     if ocr_secret and ocr_secret.get_secret_value().strip():
         val = ocr_secret.get_secret_value().strip()
-        if val not in ("API_KEY", "your_google_cloud_vision_api_key_here"):
+        if val not in ("API_KEY", "your_google_cloud_vision_api_key_here") and not val.startswith("K8767") and len(val) > 20:
             return True
     for env_var in ("OCR_API_KEY", "VISION_API_KEY"):
         val = os.environ.get(env_var)
@@ -43,6 +43,8 @@ def is_ocr_configured() -> bool:
             val
             and val.strip()
             and val.strip() not in ("API_KEY", "your_google_cloud_vision_api_key_here")
+            and not val.strip().startswith("K8767")
+            and len(val.strip()) > 20
         ):
             return True
     return False

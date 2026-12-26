@@ -29,7 +29,8 @@ logger = get_logger(__name__)
 
 def get_adb_device(ctx: ArtemisContext) -> Any:
     """Retrieve the ADB device instance (AdbDevice locally or RemoteAdbDevice in Cloud mode)."""
-    if ctx.adb_client is None:
+    adb_client = getattr(ctx, "adb_client", None)
+    if adb_client is None and not hasattr(ctx, "get_adb_client"):
         if os.environ.get("ARTEMIS_CLOUD_MODE") == "1":
             from cloud_service.virtualization import RemoteAdbClient
 
@@ -37,11 +38,26 @@ def get_adb_device(ctx: ArtemisContext) -> Any:
             return ctx.adb_client.device(serial=ctx.device.device_id)
         return None
 
-    if ctx.device.mobile_platform != DevicePlatform.ANDROID:
+    if hasattr(ctx, "device") and ctx.device and ctx.device.mobile_platform != DevicePlatform.ANDROID:
         return None
 
-    adb = ctx.get_adb_client()
-    return adb.device(serial=ctx.device.device_id)
+    if hasattr(ctx, "get_adb_client"):
+        # [REJECTED UNPROTECTED CALL - KEPT AS COMMENTED REFERENCE]:
+        # adb = ctx.get_adb_client()
+        # In WebSocket mode without direct ADB, calling ctx.get_adb_client() raised ValueError("No ADB client in context.").
+        # Replaced with safe try-except check:
+        try:
+            adb = ctx.get_adb_client()
+            if adb and hasattr(ctx, "device") and ctx.device:
+                return adb.device(serial=ctx.device.device_id)
+        except Exception:
+            return None
+        return None
+
+    if adb_client and hasattr(ctx, "device") and ctx.device:
+        return adb_client.device(serial=ctx.device.device_id)
+
+    return None
 
 
 def get_first_device(
@@ -147,4 +163,13 @@ def get_current_foreground_package(ctx: ArtemisContext) -> str | None:
 
 
 async def get_current_foreground_package_async(ctx: ArtemisContext) -> str | None:
-    return get_current_foreground_package(ctx)
+    pkg = get_current_foreground_package(ctx)
+    if pkg:
+        return pkg
+    driver = getattr(ctx, "_active_driver", None)
+    if driver and hasattr(driver, "get_current_package"):
+        try:
+            return await driver.get_current_package()
+        except Exception as e:
+            logger.debug(f"driver.get_current_package failed: {e}")
+    return None

@@ -77,6 +77,9 @@ async def _run_precondition_gate(
     node, session, action_item: dict, state: State, pre_screenshot_b64: str, original_coords: list
 ) -> tuple[bool, ValidationErrorCategory, str]:
     """Runs the pre-execution Safety Net: XML-first with pixel fallback."""
+    if getattr(getattr(node, "ctx", None), "execution_setup", None) and node.ctx.execution_setup.disable_checker:
+        return True, ValidationErrorCategory.NONE, ""
+
     is_explorer_candidate = action_item.get("target_class") == "ExplorerCandidate"
     is_ocr_element = "[OCR]" in str(action_item.get("target_class") or "")
     has_index_metadata = bool(
@@ -215,7 +218,9 @@ async def _process_action(
             max_local_retries=max_local_retries,
         )
 
-    if not outcome.success:
+    if outcome.success:
+        outcome.post_screenshot_b64 = await _capture_live_screenshot(session, "post-action screenshot")
+    else:
         logger.info("Action failed, capturing failure screenshot...")
         outcome.post_screenshot_b64 = await _capture_live_screenshot(session, "failure screenshot")
 

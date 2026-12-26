@@ -86,6 +86,14 @@ async def ensure_focus_at_coords(controller, x: int, y: int) -> str | None:
         if elem and elem.get("focused") == "true":
             logger.info(f"Element under [{x}, {y}] is already focused. Skipping tap.")
             return None
+
+        # If software keyboard is already active on screen, skip re-tapping to avoid defocusing
+        for e in elements:
+            pkg = str(e.get("package", "")).lower()
+            cls = str(e.get("class", "")).lower()
+            if "inputmethod" in pkg or "latin" in pkg or "keyboard" in pkg or "gboard" in pkg:
+                logger.info(f"Keyboard is already visible on screen. Skipping tap to avoid defocusing [{x}, {y}].")
+                return None
     except Exception as e:
         logger.warning(f"Failed to check focus status: {e}. Falling back to unconditional tap.")
 
@@ -93,8 +101,8 @@ async def ensure_focus_at_coords(controller, x: int, y: int) -> str | None:
     if hasattr(result, "error") and result.error:
         return result.error
 
-    # Wait for the UI to settle and keyboard to pop up after tapping
-    await asyncio.sleep(1.0)
+    # Quick settle for UI / keyboard pop-up (reduced from 1.0s to 0.15s for snappy responsiveness)
+    await asyncio.sleep(0.15)
     return None
 
 
@@ -215,9 +223,26 @@ class AdbActuator:
         elif hasattr(self.controller, "press_key"):
             # KEYCODE_MOVE_END: move cursor to the end for reliable append.
             await self.controller.press_key("123")
-        if hasattr(self.controller, "type_text") and not await self.controller.type_text(
-            text, clear_existing=False
-        ):
+        typed = False
+        if hasattr(self.controller, "type_text"):
+            typed = await self.controller.type_text(text, clear_existing=False)
+            if not typed:
+                # Fallback: Retry with gentle settle or clipboard set
+                logger.warning(f"Initial type_text for '{text}' returned false; retrying with short settle...")
+                await asyncio.sleep(0.15)
+                typed = await self.controller.type_text(text, clear_existing=False)
+
+        if not typed:
+            # If direct typing still failed (e.g. custom view in Gmail or WebView),
+            # check if driver can set clipboard as a resilient fallback
+            driver = getattr(self.controller, "driver", None) or getattr(self.controller, "_driver", None)
+            if driver and hasattr(driver, "_execute_action"):
+                try:
+                    await driver._execute_action("clipboard", {"text": text})
+                    logger.info(f"Populated clipboard with '{text}' as fallback for non-standard input view.")
+                except Exception as e:
+                    logger.debug(f"Clipboard fallback error: {e}")
+
             return ActionResult.failure(
                 "input_text",
                 f"Failed typing '{text}'.",
@@ -252,7 +277,8 @@ class AdbActuator:
         )
 
     async def press_key(self, key: str) -> ActionResult:
-        key_str = str(key).lower()
+        raw_str = str(key).lower().strip()
+        key_str = raw_str.replace("keycode_", "").replace("keycode.", "")
         if not key_str:
             return ActionResult.failure(
                 "press_key",
@@ -260,11 +286,11 @@ class AdbActuator:
                 code=ActionCode.INVALID_ARGS,
             )
 
-        if key_str == "back" and hasattr(self.controller, "go_back"):
+        if (key_str in ("back", "4")) and hasattr(self.controller, "go_back"):
             await self.controller.go_back()
-        elif key_str == "home" and hasattr(self.controller, "go_home"):
+        elif (key_str in ("home", "3")) and hasattr(self.controller, "go_home"):
             await self.controller.go_home()
-        elif key_str == "enter" and hasattr(self.controller, "press_enter"):
+        elif (key_str in ("enter", "66")) and hasattr(self.controller, "press_enter"):
             await self.controller.press_enter()
         elif hasattr(self.controller, "press_key"):
             # Pass unrecognized keycodes through verbatim (KEYCODE_* names, numeric
@@ -299,6 +325,7 @@ class AdbActuator:
         target_pkg = pkg
 
         if action.lower() == "launch":
+            # pyrefly: ignore [bad-argument-type]
             res_launch = launch_app_with_retries(self.ctx, target_pkg)
             if inspect.iscoroutine(res_launch):
                 res_launch = await res_launch
@@ -312,6 +339,7 @@ class AdbActuator:
                     "manage_app",
                     f"Launched app '{app_name}' ({target_pkg}); foreground confirmed.",
                 )
+
             return ActionResult.failure(
                 "manage_app",
                 f"Failed to launch app '{app_name}': {error_msg}",
@@ -319,6 +347,7 @@ class AdbActuator:
             )
         elif action.lower() == "stop":
             if hasattr(self.controller, "terminate_app"):
+                # pyrefly: ignore [bad-argument-type]
                 res_term = self.controller.terminate_app(target_pkg)
                 if inspect.iscoroutine(res_term):
                     await res_term
@@ -332,12 +361,16 @@ class AdbActuator:
         )
 
     async def wait_for_delay(self, time_in_ms: int) -> ActionResult:
-        delay_s = max(0.0, float(time_in_ms) / 1000.0)
+        # [REJECTED UNBOUNDED SLEEP - KEPT AS COMMENTED REFERENCE]:
+        # delay_s = max(0.0, float(time_in_ms) / 1000.0)
+        # Unbounded delays up to 8000ms caused multi-second frozen stalls during execution.
+        # Capped to 2.0s maximum to ensure responsive UI execution:
+        delay_s = min(2.0, max(0.0, float(time_in_ms) / 1000.0))
         await asyncio.sleep(delay_s)
         return ActionResult.success(
             "wait_for_delay",
-            f"Waited {time_in_ms}ms.",
-            duration_ms=int(time_in_ms),
+            f"Waited {int(delay_s * 1000)}ms.",
+            duration_ms=int(delay_s * 1000),
         )
 
     async def wait_for_text(
@@ -398,6 +431,7 @@ class AdbActuator:
             return ActionResult.success(
                 "focus_and_clear_text",
                 f"Cleared text at [{nx}, {ny}] (normalized).",
+                # pyrefly: ignore [unnecessary-type-conversion]
                 normalized_coordinates=[int(nx), int(ny)],
             )
         return ActionResult.failure("focus_and_clear_text", "Failed to erase text.")

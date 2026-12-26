@@ -307,7 +307,9 @@ class UIAutomatorClient:
                 )
         else:
             self._awake_strategy = None
-            raise last_error
+            if last_error:
+                raise last_error
+            raise RuntimeError(f"UIAutomator2 failed to connect to {self._device_id}")
         logger.info("UIAutomator2 connected successfully")
         return self._device
 
@@ -322,6 +324,22 @@ class UIAutomatorClient:
             key: Key to press (e.g., "home", "back", "enter"...)
         """
         device = self._ensure_connected()
+        key_lower = key.lower()
+        if key_lower in ("quick_settings", "quicksettings"):
+            try:
+                open_handler = getattr(device, "open", None)
+                if open_handler and hasattr(open_handler, "quick_settings"):
+                    return open_handler.quick_settings()
+            except Exception:
+                pass
+        elif key_lower in ("notifications", "notification_shade"):
+            try:
+                open_handler = getattr(device, "open", None)
+                if open_handler and hasattr(open_handler, "notification"):
+                    return open_handler.notification()
+            except Exception:
+                pass
+        # Preserved original implementation: return device.press(key=key)
         return device.press(key=key)
 
     def send_text(self, text: str) -> None:
@@ -335,7 +353,7 @@ class UIAutomatorClient:
         """
 
         device = self._ensure_connected()
-        device.set_fastinput_ime(True)
+        device.set_fastinput_ime(True)  # type: ignore[deprecated]
         # Allow IME to initialize
         time.sleep(0.3)
         try:
@@ -344,7 +362,7 @@ class UIAutomatorClient:
             # before switching it off and killing it.
             time.sleep(0.5)
         finally:
-            device.set_fastinput_ime(False)
+            device.set_fastinput_ime(False)  # type: ignore[deprecated]
 
     def clear_text(self) -> bool:
         """Clear text of the currently focused element using UIAutomator2.

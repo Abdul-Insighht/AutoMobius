@@ -42,9 +42,9 @@ from artemis.agents.prompt_assembly import render_tool_enum, resolve_available
 from artemis.mcp.action_specs import OPERATOR_SHELL_ORDER
 
 
-@lru_cache(maxsize=1)
+# Always load fresh operator.json to ensure runtime prompt updates are applied immediately
 def load_operator_prompts() -> dict[str, str]:
-    """Load and cache the Operator templates from operator.json."""
+    """Load the Operator templates from operator.json."""
     prompts_path = Path(__file__).with_name("operator.json")
     return json.loads(prompts_path.read_text(encoding="utf-8"))
 
@@ -380,14 +380,36 @@ class ObservationPromptComponent(PromptComponent):
         latest_screenshot_b64 = kwargs.get("latest_screenshot_b64")
         minimal_list = kwargs.get("minimal_list")
 
+        active_app = None
+        ui_hier = getattr(state, "latest_ui_hierarchy", None)
+        if isinstance(ui_hier, list):
+            for node in ui_hier:
+                if isinstance(node, dict):
+                    pkg = node.get("package")
+                    if pkg and "systemui" not in pkg.lower() and "launcher" not in pkg.lower():
+                        active_app = pkg
+                        break
+            if not active_app:
+                for node in ui_hier:
+                    if isinstance(node, dict):
+                        pkg = node.get("package")
+                        if pkg and "systemui" not in pkg.lower():
+                            active_app = pkg
+                            break
+
+        app_label = active_app or "Home Screen / Launcher"
+
         builder.add_human_content("--- Current Screenshot ---")
         builder.add_human_content(
             {
                 "type": "image_url",
-                "image_url": {"url": f"data:image/jpeg;base64,{latest_screenshot_b64}"},
+                "image_url": {"url": f"data:image/jpeg;base64,{latest_screenshot_b64}", "detail": "low"},
             }
         )
-        builder.add_human_content(f"--- Visible UI Elements ---\n{minimal_list}")
+        builder.add_human_content(
+            f"--- Active Foreground Application ---\n{app_label}\n\n"
+            f"--- Visible UI Elements ---\n{minimal_list}"
+        )
 
 
 class PlanRecitationPromptComponent(PromptComponent):

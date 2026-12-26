@@ -88,8 +88,8 @@ class StepMemoryService:
         *,
         lens: StepLens | None = None,
         max_concurrency: int = 1,
-        retry_limit: int = 3,
-        flush_timeout_s: float = 30.0,
+        retry_limit: int = 0,
+        flush_timeout_s: float = 2.0,
     ):
         self.ctx = ctx
         self._lens = lens
@@ -98,7 +98,12 @@ class StepMemoryService:
         self._pending_tasks: dict[JobKey, asyncio.Task] = {}
         self._step_inputs: dict[JobKey, dict[str, Any]] = {}
         self._retry_counts: dict[JobKey, int] = {}
-        self._retry_delays = (0.0, 0.5, 1.0, 2.0, 3.0)
+        # [REJECTED SLOW RETRY CONFIGURATION - KEPT AS COMMENTED REFERENCE]:
+        # retry_limit: int = 3, flush_timeout_s: float = 30.0,
+        # self._retry_delays = (2.0, 5.0, 10.0)
+        # Old values caused 17-second background blocking on 404s and 30-second shutdown hangs.
+        # Replaced with instant non-blocking retry configuration:
+        self._retry_delays = (0.2,)
         self._retry_limit = max(0, retry_limit)
         self._flush_timeout_s = max(0.0, flush_timeout_s)
         self._aliases: dict[JobKey, JobKey] = {}

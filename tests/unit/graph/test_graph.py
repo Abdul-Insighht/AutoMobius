@@ -319,3 +319,24 @@ async def test_wrap_note_tool_structural_replan_triggers_validation(tmp_path):
 
     assert "Milestone 3 (new phase)" in task_plan_path.read_text(encoding="utf-8")
     mock_validation.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_convergence_gate_terminates_on_blocked_with_pending_items(tmp_path):
+    """When a plan milestone has status [!] (e.g. clarification needed or blocked),
+    convergence_gate must terminate even if future items are still pending [ ]."""
+    from artemis.graph.graph import convergence_gate
+    from artemis.graph.state import State
+
+    plan_with_blocked = """# Task Plan
+- [x] Check if app is installed
+- [!] CLARIFICATION NEEDED: 4 variants found, awaiting user selection
+- [ ] Add to cart and proceed to checkout
+"""
+    _setup_plan(tmp_path, content=plan_with_blocked)
+    ctx = _make_ctx(tmp_path)
+    state = State(initial_goal="Buy shampoo")
+
+    route = convergence_gate(state, ctx)
+    assert route in ("end", "exit_settlement")
+

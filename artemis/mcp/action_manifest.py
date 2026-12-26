@@ -89,6 +89,9 @@ OPTIONAL_ACTIONS: frozenset[str] = frozenset(
         "open_link",
         "erase_one_char",
         "focus_and_clear_text",
+        "type_text",
+        "stop_app",
+        "player_collapse_button",
     }
 )
 

@@ -73,18 +73,37 @@ def ensure_step_memory(ctx):
     return service
 
 
+from artemis.memory.conversation_memory import (
+    ConversationMemory,
+    ConversationTurn,
+    ScreenEntity,
+    WorkingMemory,
+)
+from artemis.memory.entity_extractor import ExtractionResult, ScreenEntityExtractor
+from artemis.memory.goal_enricher import GoalEnricher
+from artemis.memory.intent_classifier import IntentClassifier, TaskIntent
+
 __all__ = [
     "CONTEXT_POLICIES",
     "ChunkCapsuleService",
     "ContextPolicy",
+    "ConversationMemory",
+    "ConversationTurn",
+    "ExtractionResult",
+    "GoalEnricher",
     "HistoryChunkManager",
+    "IntentClassifier",
+    "ScreenEntity",
+    "ScreenEntityExtractor",
     "StepCapsuleLens",
-    "build_history_for",
-    "resolve_policy",
     "StepLens",
     "StepMemoryService",
+    "TaskIntent",
     "TranscriptLedger",
+    "WorkingMemory",
     "build_action_ledger",
+    "build_history_for",
     "ensure_step_memory",
     "format_session_offset",
+    "resolve_policy",
 ]

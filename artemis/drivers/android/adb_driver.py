@@ -192,11 +192,11 @@ class AndroidAdbDriver(BaseDeviceDriver):
                 logger.debug(f"UI hierarchy extraction failed: {e}")
 
         if isinstance(ui_elements, dict):
-            clean_ui_elements = [ui_elements]
+            clean_ui_elements: list[dict[str, Any]] = [ui_elements]
         elif isinstance(ui_elements, list):
-            clean_ui_elements = ui_elements
+            clean_ui_elements: list[dict[str, Any]] = [x for x in ui_elements if isinstance(x, dict)]
         else:
-            clean_ui_elements = []
+            clean_ui_elements: list[dict[str, Any]] = []
 
         w = self._width if isinstance(self._width, int) else 1080
         h = self._height if isinstance(self._height, int) else 2400
@@ -346,7 +346,7 @@ class AndroidAdbDriver(BaseDeviceDriver):
                 default_ime = await asyncio.to_thread(
                     self.device.shell, "settings get secure default_input_method"
                 )
-                if "adbkeyboard" in str(default_ime).lower():
+                if "adbkeyboard" in default_ime.lower():
                     b64_text = base64.b64encode(norm_text.encode("utf-8")).decode("utf-8")
                     broadcast_cmd = f"am broadcast -a ADB_INPUT_B64 --es msg '{b64_text}'"
                     await asyncio.to_thread(self.device.shell, broadcast_cmd)
@@ -374,6 +374,14 @@ class AndroidAdbDriver(BaseDeviceDriver):
             keycode_val = key
             if isinstance(key, (KeyCode, str)):
                 key_name = str(key).lower().replace("keycode.", "")
+                # Direct status bar actions for quick settings and notification shade
+                if key_name in ("quick_settings", "quicksettings"):
+                    await asyncio.to_thread(self.device.shell, "cmd statusbar expand-settings")
+                    return True
+                if key_name in ("notifications", "notification_shade"):
+                    await asyncio.to_thread(self.device.shell, "cmd statusbar expand-notifications")
+                    return True
+                # Preserved original mapping lookup: keycode_val = ANDROID_KEYCODE_MAP.get(key_name, key)
                 keycode_val = ANDROID_KEYCODE_MAP.get(key_name, key)
 
             await asyncio.to_thread(self.device.shell, f"input keyevent {keycode_val}")
@@ -415,7 +423,7 @@ class AndroidAdbDriver(BaseDeviceDriver):
             out = await asyncio.to_thread(
                 self.device.shell, "dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp'"
             )
-            for line in str(out).splitlines():
+            for line in out.splitlines():
                 if "/" in line:
                     for token in line.split():
                         if "/" in token and "." in token:

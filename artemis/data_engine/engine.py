@@ -477,6 +477,13 @@ class DataEngine:
                 return True
             except OSError as exc:
                 logger.warning(f"Failed to connect to IPC server on port {ipc_port}: {exc}")
+                try:
+                    from artemis.config.runtime import get_temp_dir, ROOT_DIR, IPC_PORT_FILENAME
+                    for p in [get_ipc_port_file(), get_temp_dir() / "artemis-ipc-port", ROOT_DIR / IPC_PORT_FILENAME]:
+                        if p.exists():
+                            p.unlink()
+                except Exception:
+                    pass
 
         self.ipc_socket = None
         self._ipc_failure_count += 1

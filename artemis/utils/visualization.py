@@ -285,6 +285,22 @@ def format_minimal_list_with_points(
                     return True
         return False
 
+    def is_system_ui_element(node_dict: dict, text_val: str, top_coord: int, bot_coord: int) -> bool:
+        pkg = node_dict.get("package") or ""
+        res = str(node_dict.get("resource-id") or "").lower()
+        t_low = text_val.strip().lower()
+        if "systemui" in pkg or "systemui" in res:
+            if any(k in res for k in ("recent", "home", "back", "nav_bar", "navigation", "clock", "battery", "status_bar", "signal")):
+                return True
+        # Bottom navbar
+        if top_coord >= height * 0.92 and t_low in ("overview", "recents", "recent apps", "home button", "back button", "home", "back"):
+            return True
+        # Top status bar (clock like '12:03 pm', '100%', 'lte', 'volte', 'battery')
+        if bot_coord <= height * 0.05:
+            if any(k in t_low for k in ("am", "pm", "%", "g", "lte", "volte")) or re.match(r"^\d{1,2}:\d{2}", t_low):
+                return True
+        return False
+
     for node in fused_xml:
         text = node.get("text") or node.get("content-desc") or ""
         bounds_str = node.get("bounds")
@@ -299,7 +315,7 @@ def format_minimal_list_with_points(
                 if ocr_bounds:
                     left, top, right, bottom = ocr_bounds
                     cx, cy = get_center_coordinates(left, top, right, bottom)
-                    if is_duplicate(ocr["text"], cx, cy):
+                    if is_duplicate(ocr["text"], cx, cy) or is_system_ui_element(node, ocr["text"], top, bottom):
                         continue
 
                     norm_bounds = normalize_bounds(left, top, right, bottom)
@@ -315,7 +331,7 @@ def format_minimal_list_with_points(
         if not registered and text.strip() and bounds:
             left, top, right, bottom = bounds
             cx, cy = get_center_coordinates(left, top, right, bottom)
-            if is_duplicate(text, cx, cy):
+            if is_duplicate(text, cx, cy) or is_system_ui_element(node, text, top, bottom):
                 continue
 
             norm_bounds = normalize_bounds(left, top, right, bottom)
@@ -361,6 +377,20 @@ def format_minimal_list_with_elements(
                     return True
         return False
 
+    def is_system_ui_element(node_dict: dict, text_val: str, top_coord: int, bot_coord: int) -> bool:
+        pkg = node_dict.get("package") or ""
+        res = str(node_dict.get("resource-id") or "").lower()
+        t_low = text_val.strip().lower()
+        if "systemui" in pkg or "systemui" in res:
+            if any(k in res for k in ("recent", "home", "back", "nav_bar", "navigation", "clock", "battery", "status_bar", "signal")):
+                return True
+        if top_coord >= height * 0.92 and t_low in ("overview", "recents", "recent apps", "home button", "back button", "home", "back"):
+            return True
+        if bot_coord <= height * 0.05:
+            if any(k in t_low for k in ("am", "pm", "%", "g", "lte", "volte")) or re.match(r"^\d{1,2}:\d{2}", t_low):
+                return True
+        return False
+
     for node in fused_xml:
         text = node.get("text") or node.get("content-desc") or ""
         bounds_str = node.get("bounds")
@@ -375,7 +405,7 @@ def format_minimal_list_with_elements(
                 if ocr_bounds:
                     left, top, right, bottom = ocr_bounds
                     cx, cy = get_center_coordinates(left, top, right, bottom)
-                    if is_duplicate(ocr["text"], cx, cy):
+                    if is_duplicate(ocr["text"], cx, cy) or is_system_ui_element(node, ocr["text"], top, bottom):
                         continue
 
                     norm_bounds = normalize_bounds(left, top, right, bottom)
@@ -407,7 +437,7 @@ def format_minimal_list_with_elements(
         if not registered and shown and bounds:
             left, top, right, bottom = bounds
             cx, cy = get_center_coordinates(left, top, right, bottom)
-            if is_duplicate(shown, cx, cy):
+            if is_duplicate(shown, cx, cy) or is_system_ui_element(node, shown, top, bottom):
                 continue
 
             norm_bounds = normalize_bounds(left, top, right, bottom)

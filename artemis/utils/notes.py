@@ -321,11 +321,15 @@ def update_note_content(
             new_content_to_write = content.replace(target, replacement)
             warning = None
         elif count > 1:
-            raise ValueError(
-                f"Target string '{target}' is not unique in note '{key}' (found"
-                f" {count} occurrences). To prevent accidental changes, please"
-                " provide a longer and more complete target string."
-            )
+            if key == "task_plan" and target.strip() in ("- [ ]", "[ ]", "- [/]", "[/]") and replacement.strip() in ("- [x]", "[x]"):
+                new_content_to_write = content.replace(target, replacement)
+                warning = None
+            else:
+                raise ValueError(
+                    f"Target string '{target}' is not unique in note '{key}' (found"
+                    f" {count} occurrences). To prevent accidental changes, please"
+                    " provide a longer and more complete target string."
+                )
 
     # Phase 2: Relaxed Match (Whitespace, casing, quotes, checkboxes ignored)
     if new_content_to_write is None:

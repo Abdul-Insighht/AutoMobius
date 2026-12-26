@@ -191,6 +191,11 @@ class ArtemisContext(BaseModel):
     """Per-task ADB background-task registry (``artemis.tools.command_tool``).
     Created lazily on first ADB tool use; killed at task end."""
 
+    # Mobile WebSocket mode — set by the WS gateway when ARTEMIS_MOBILE_MODE=1
+    ws_connection: Any | None = None
+    """Active WebSocket connection to the mobile device.  Used by
+    ``WebSocketDeviceDriver`` to send commands and receive responses."""
+
     execution_setup: ExecutionSetup | None = None
 
     data_engine: DataEngine | None = None

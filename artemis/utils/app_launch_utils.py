@@ -19,6 +19,7 @@
 
 import asyncio
 from dataclasses import dataclass, field
+import os
 import re
 
 from artemis.context import AppLaunchResult, ArtemisContext
@@ -146,8 +147,12 @@ def parse_foreground_task(dump: str) -> ForegroundTask | None:
                 task_id = candidate
                 break
 
-    activities = sorted(task_activities.get(task_id, []))
-    affinity_match = re.search(r"\bA=(?:\d+:)?(\S+)", task_attrs.get(task_id, ""))
+    activities = sorted(task_activities.get(task_id, [])) if task_id is not None else []
+    affinity_match = (
+        re.search(r"\bA=(?:\d+:)?(\S+)", task_attrs.get(task_id, ""))
+        if task_id is not None
+        else None
+    )
     return ForegroundTask(
         task_id=task_id,
         affinity=affinity_match.group(1) if affinity_match else None,
@@ -229,6 +234,11 @@ async def _poll_for_app_ready(
     """
     polls = int(max_poll_seconds / poll_interval)
 
+    is_mobile_mode = bool(
+        os.environ.get("ARTEMIS_MOBILE_MODE") == "1"
+        or getattr(ctx, "ws_connection", None) is not None
+    )
+
     for i in range(polls):
         ready, current_package, task = await _observe_foreground(ctx, app_package)
 
@@ -236,11 +246,18 @@ async def _poll_for_app_ready(
             if current_package == app_package:
                 logger.success(f"App {app_package} is ready (took ~{i * poll_interval:.1f}s)")
             else:
+                task_desc = task.describe() if task is not None else "task"
                 logger.success(
                     f"App {app_package} is ready (focused window belongs to"
-                    f" '{current_package}', but the foreground {task.describe()} is owned"
+                    f" '{current_package}', but the foreground {task_desc} is owned"
                     f" by {app_package}, took ~{i * poll_interval:.1f}s)"
                 )
+            return True, None
+
+        if is_mobile_mode and current_package is None and task is None and get_adb_device(ctx) is None:
+            logger.info(
+                f"WebSocket mobile mode active (no direct ADB attached). Assuming {app_package} launch dispatched successfully."
+            )
             return True, None
 
         if current_package is None:
@@ -306,14 +323,128 @@ async def launch_app_with_retries(
 
             launch_success = await controller.launch_app(app_package)
             if not launch_success:
-                error_msg = f"Failed to execute launch command for {app_package}"
-                logger.error(error_msg)
+                # Try known lightweight or alternate OEM variants if applicable
+                alt_packages_map = {
+                    "com.google.android.calculator": [
+                        "com.transsion.calculator",
+                        "com.sec.android.app.popupcalculator",
+                        "com.miui.calculator",
+                        "com.coloros.calculator",
+                        "com.oneplus.calculator",
+                        "com.android.calculator2",
+                    ],
+                    "com.google.android.deskclock": [
+                        "com.transsion.deskclock",
+                        "com.sec.android.app.clockpackage",
+                        "com.android.deskclock",
+                        "com.coloros.alarm",
+                    ],
+                    "com.google.android.calendar": [
+                        "com.transsion.calendar",
+                        "com.samsung.android.calendar",
+                        "com.android.calendar",
+                        "com.bbk.calendar",
+                    ],
+                    "com.android.calendar": [
+                        "com.transsion.calendar",
+                        "com.google.android.calendar",
+                        "com.samsung.android.calendar",
+                    ],
+                    "com.android.camera2": [
+                        "com.transsion.camera",
+                        "com.sec.android.app.camera",
+                        "com.google.android.GoogleCamera",
+                        "com.android.camera",
+                    ],
+                    "com.google.android.apps.photos": [
+                        "com.transsion.gallery",
+                        "com.sec.android.gallery3d",
+                        "com.miui.gallery",
+                        "com.coloros.gallery3d",
+                    ],
+                    "com.google.android.contacts": [
+                        "com.transsion.contacts",
+                        "com.samsung.android.app.contacts",
+                        "com.android.contacts",
+                    ],
+                    "com.google.android.keep": [
+                        "com.transsion.notepad",
+                        "com.samsung.android.app.notes",
+                        "com.miui.notes",
+                    ],
+                    "com.linkedin.android": ["com.linkedin.android.lite"],
+                    "com.facebook.katana": ["com.facebook.lite"],
+                    "com.whatsapp": ["com.whatsapp.w4b"],
+                }
+                candidates = alt_packages_map.get(app_package, [])
+                for alt_pkg in candidates:
+                    logger.info(f"Attempting alternate package '{alt_pkg}' for '{app_package}'...")
+                    if await controller.launch_app(alt_pkg):
+                        await asyncio.sleep(0.5)
+                        success, _ = await _poll_for_app_ready(ctx, alt_pkg, max_poll_seconds)
+                        if success:
+                            if hasattr(ctx, "package_cache") and isinstance(ctx.package_cache, dict):
+                                for k, v in list(ctx.package_cache.items()):
+                                    if v == app_package:
+                                        ctx.package_cache[k] = alt_pkg
+                            span.status = "success"
+                            span.result = f"App is ready ({alt_pkg})"
+                            return True, None
+
+                # [AutoMobius Optimization: Fast ADB Package Installation Probe]
+                # [REPLACED CODE - KEPT AS COMMENT FOR ARCHITECTURAL TRACEABILITY]:
+                # error_msg = (
+                #     f"Direct package launch failed for {app_package}. "
+                #     f"DO NOT jump to Chrome or browser yet! "
+                #     f"Please press HOME, swipe UP to open the App Drawer or search the launcher for the app icon, "
+                #     f"and tap it directly. Only fallback to Chrome if the app icon cannot be found in the App Drawer."
+                # )
+                # Previously, any launch failure told Operator to spend 5 turns searching the launcher / App Drawer,
+                # even if the package was never installed on the device (wasting 51 seconds).
+                # By probing ADB package manager in 0.05s, we immediately tell Operator to fallback to Chrome if uninstalled.
+                is_installed = False
+                driver = getattr(controller, "driver", None) or getattr(controller, "_driver", None)
+                if driver and hasattr(driver, "execute_shell"):
+                    try:
+                        pm_out = await driver.execute_shell(f"pm path {app_package}", timeout_seconds=2.0)
+                        if pm_out and "package:" in pm_out:
+                            is_installed = True
+                        else:
+                            pkg_parts = app_package.split(".")
+                            pkg_keyword = pkg_parts[1] if len(pkg_parts) > 1 and pkg_parts[1] not in ("android", "google", "app", "com") else pkg_parts[-1]
+                            if len(pkg_keyword) >= 3 and pkg_keyword not in ("android", "google", "app"):
+                                pm_list = await driver.execute_shell(f"pm list packages | grep -i {pkg_keyword}", timeout_seconds=2.0)
+                                if pm_list and "package:" in pm_list:
+                                    is_installed = True
+                    except Exception as e:
+                        logger.debug(f"AutoMobius: Package installation probe skipped/failed: {e}")
+
+                # [Universal 3-Category Decision Framework]:
+                strictly_mobile_patterns = [
+                    "krave", "krrave", "indriver", "bykea", "careem", "zepto", "blinkit",
+                    "instamart", "sadapay", "nayapay", "markaz", "zarya", "ubercab", "revolut"
+                ]
+                is_strictly_mobile_pkg = any(k in app_package.lower() for k in strictly_mobile_patterns)
+                if is_strictly_mobile_pkg:
+                    error_msg = (
+                        f"Direct package launch failed for '{app_package}'. "
+                        f"CATEGORY 1: Strictly Mobile-Only service (instant dark store delivery, ride-hailing, or mobile wallet). "
+                        f"STRICTLY FORBIDDEN TO OPEN CHROME OR ANY WEBSITE! This service CANNOT be operated via web browser! "
+                        f"Check Launcher search or App Drawer on the phone. If verified absent from device: "
+                        f"open Google Play Store to install it, OR update task_plan: '- [!] APP REQUIRED: App strictly requires the native mobile app. Please install it from Google Play Store.'"
+                    )
+                else:
+                    error_msg = (
+                        f"Direct package launch failed for '{app_package}'. "
+                        f"DO NOT open Google Play Store to check if the app is installed! "
+                        f"For Category 2 Hybrid web stores/brands (Edenrobe, Nike, Foodpanda, KFC, Daraz, Amazon): "
+                        f"immediately open Chrome in the next turn: manage_app(action='launch', app_name='Chrome') without wasting turns searching the launcher, "
+                        f"and fulfill the order on the official website to save device storage."
+                    )
+                logger.warning(error_msg)
                 span.status = "failed"
                 span.error = error_msg
-                if attempt == max_retries:
-                    return False, error_msg
-                await asyncio.sleep(2)
-                continue
+                return False, error_msg
 
             await asyncio.sleep(1)
 

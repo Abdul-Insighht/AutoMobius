@@ -37,6 +37,7 @@ context is rebuilt only when a compression event replaces or folds turns.
 import asyncio
 from dataclasses import dataclass, field
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -298,7 +299,8 @@ class StepCapsuleLens(StepLens):
         fallback_model_name: str | None = None,
         fallback_llm: Any | None = None,
     ):
-        self._model_name = model_name or "gemini-3.8-flash"
+        default_model = "gpt-4o-mini" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "gemini-3.8-flash"
+        self._model_name = model_name or default_model
         self._llm = llm
         self._ctx = ctx
         # Availability hardening: `chunking.model` is a dedicated model with no
@@ -323,18 +325,60 @@ class StepCapsuleLens(StepLens):
 
     def _get_llm(self):
         if self._llm is None:
-            from artemis.services.llm import get_google_llm
+            from artemis.services.llm import get_cached_raw_model, get_google_llm
 
-            self._llm = get_google_llm(model_name=self._model_name, temperature=0.0)
+            provider = "google"
+            try:
+                if self._ctx and hasattr(self._ctx, "llm_config") and self._ctx.llm_config:
+                    provider = getattr(self._ctx.llm_config.summarizer, "provider", "google")
+                else:
+                    from artemis.config import get_default_llm_config
+                    cfg = get_default_llm_config()
+                    provider = getattr(cfg.summarizer, "provider", "google")
+            except Exception:
+                pass
+
+            if "qwen" in self._model_name.lower() or "gpt" in self._model_name.lower():
+                provider = "openai"
+            elif "claude" in self._model_name.lower():
+                provider = "anthropic"
+
+            if provider != "google":
+                self._llm = get_cached_raw_model(provider=provider, model_name=self._model_name, temperature=0.0)
+            else:
+                self._llm = get_google_llm(model_name=self._model_name, temperature=0.0)
         return self._llm
 
     def _get_fallback_llm(self):
         if self._fallback_llm is None and self._fallback_model_name:
-            from artemis.services.llm import get_google_llm
+            from artemis.services.llm import get_cached_raw_model, get_google_llm
 
-            self._fallback_llm = get_google_llm(
-                model_name=self._fallback_model_name, temperature=0.0
-            )
+            provider = "google"
+            try:
+                if self._ctx and hasattr(self._ctx, "llm_config") and self._ctx.llm_config:
+                    fallback_cfg = getattr(self._ctx.llm_config.summarizer, "fallback", None)
+                    provider = getattr(fallback_cfg, "provider", "google") if fallback_cfg else "google"
+                else:
+                    from artemis.config import get_default_llm_config
+                    cfg = get_default_llm_config()
+                    fallback_cfg = getattr(cfg.summarizer, "fallback", None)
+                    provider = getattr(fallback_cfg, "provider", "google") if fallback_cfg else "google"
+            except Exception:
+                pass
+
+            if "qwen" in self._fallback_model_name.lower() or "gpt" in self._fallback_model_name.lower():
+                provider = "openai"
+            elif "claude" in self._fallback_model_name.lower():
+                provider = "anthropic"
+
+            if provider != "google":
+                self._fallback_llm = get_cached_raw_model(
+                    provider=provider, model_name=self._fallback_model_name, temperature=0.0
+                )
+            else:
+                self._fallback_llm = get_google_llm(
+                    model_name=self._fallback_model_name, temperature=0.0
+                )
         return self._fallback_llm
 
     @property
@@ -891,7 +935,8 @@ class HistoryChunkManager:
         self._max_steps = int(getattr(cc, "max_steps", 12) or 12)
         self._min_steps = max(1, min(self._max_steps, int(getattr(cc, "min_steps", 3) or 3)))
         self._target_source_tokens = int(getattr(cc, "target_source_tokens", 2000) or 2000)
-        self._model_name = getattr(cc, "model", None) or "gemini-3.8-flash"
+        default_model = "gpt-4o-mini" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "gemini-3.8-flash"
+        self._model_name = getattr(cc, "model", None) or default_model
         self._max_chunks = int(getattr(cc, "max_chunks", 8) or 8)
         # None uses max_chunks as the era cap.
         self._max_eras = int(getattr(cc, "max_eras", None) or self._max_chunks)

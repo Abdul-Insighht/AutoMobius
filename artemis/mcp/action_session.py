@@ -150,7 +150,13 @@ class ActionSession:
         runs in the owner task and cannot be cancelled from here.
         """
         if self._session is None:
-            raise RuntimeError("ActionSession is not started.")
+            logger.info("ActionSession is not started or was recycled; attempting auto-start...")
+            try:
+                await self.start()
+            except Exception as e:
+                raise RuntimeError(f"ActionSession is not started and auto-start failed: {e}") from e
+            if self._session is None:
+                raise RuntimeError("ActionSession is not started.")
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._requests.put_nowait((fut, name, args))
         result = await fut

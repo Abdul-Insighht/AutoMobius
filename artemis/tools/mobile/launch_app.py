@@ -67,29 +67,179 @@ async def find_package(ctx: ArtemisContext, app_name: str, use_fallback: bool = 
         logger.info(f"Cache hit for app '{app_name}': {package_cache[app_name]}")
         return package_cache[app_name]
 
-    try:
-        all_packages = await list_packages_async(ctx=ctx)
-        package_set = {p.strip() for p in all_packages.split("\n") if p.strip()}
+    # Fast path 1: If app_name is already directly a package name (e.g. com.google.android.youtube)
+    app_clean = app_name.lower().strip()
+    if "." in app_clean and len(app_clean.split(".")) >= 2:
+        if isinstance(package_cache, dict):
+            package_cache[app_name] = app_name
+        return app_name
 
-        # Fast path: If app_name is already directly an installed package name
-        if app_name in package_set:
+    # Fast path 2: Common well-known application package map
+    # [PREVIOUS COMMON APPS MAP - KEPT AS COMMENTED REFERENCE]:
+    # common_apps = {
+    #     "amazon": "com.amazon.mShop.android.shopping",
+    #     "amazon shopping": "com.amazon.mShop.android.shopping",
+    #     "daraz": "com.daraz.android",
+    #     "whatsapp": "com.whatsapp",
+    #     "whatsapp business": "com.whatsapp.w4b",
+    #     "youtube": "com.google.android.youtube",
+    #     "yt": "com.google.android.youtube",
+    #     "chrome": "com.android.chrome",
+    #     "google chrome": "com.android.chrome",
+    #     "browser": "com.android.chrome",
+    #     "playstore": "com.android.vending",
+    #     "play store": "com.android.vending",
+    #     "google play": "com.android.vending",
+    #     "maps": "com.google.android.apps.maps",
+    #     "google maps": "com.google.android.apps.maps",
+    #     "gmail": "com.google.android.gm",
+    #     "settings": "com.android.settings",
+    #     "photos": "com.google.android.apps.photos",
+    #     "camera": "com.android.camera2",
+    #     "messages": "com.google.android.apps.messaging",
+    #     "phone": "com.google.android.dialer",
+    #     "dialer": "com.google.android.dialer",
+    #     "clock": "com.google.android.deskclock",
+    #     "calculator": "com.google.android.calculator",
+    #     "facebook": "com.facebook.katana",
+    #     "instagram": "com.instagram.android",
+    #     "tiktok": "com.zhiliaoapp.musically",
+    #     "spotify": "com.spotify.music",
+    #     "linkedin": "com.linkedin.android",
+    #     "foodpanda": "com.global.foodpanda.android",
+    #     "food panda": "com.global.foodpanda.android",
+    #     "indrive": "sinet.startup.inDriver",
+    #     "indriver": "sinet.startup.inDriver",
+    #     "careem": "com.careem.acma",
+    #     "bykea": "com.bykea.passenger",
+    #     "uber": "com.ubercab",
+    #     "kfc": "com.kfc.pakistan",
+    #     "speedtest": "org.zwanoo.android.speedtest",
+    #     "classroom": "com.google.android.apps.classroom",
+    #     "google classroom": "com.google.android.apps.classroom",
+    #     "13 line quran": "com.quranreading.thirteenlinequran",
+    #     "thirteen line quran": "com.quranreading.thirteenlinequran",
+    #     "quran": "com.quranreading.thirteenlinequran",
+    #     "daraz": "com.daraz.android",
+    #     "whatsapp": "com.whatsapp",
+    #     "weather": "com.google.android.apps.weather",
+    # }
+    common_apps = {
+        "amazon": "com.amazon.mShop.android.shopping",
+        "amazon shopping": "com.amazon.mShop.android.shopping",
+        "daraz": "com.daraz.android",
+        "whatsapp": "com.whatsapp",
+        "whatsapp business": "com.whatsapp.w4b",
+        "youtube": "com.google.android.youtube",
+        "yt": "com.google.android.youtube",
+        "chrome": "com.android.chrome",
+        "google chrome": "com.android.chrome",
+        "browser": "com.android.chrome",
+        "playstore": "com.android.vending",
+        "play store": "com.android.vending",
+        "google play": "com.android.vending",
+        "maps": "com.google.android.apps.maps",
+        "google maps": "com.google.android.apps.maps",
+        "gmail": "com.google.android.gm",
+        "settings": "com.android.settings",
+        "photos": "com.google.android.apps.photos",
+        "gallery": "com.transsion.aigallery",
+        "ai gallery": "com.transsion.aigallery",
+        "album": "com.transsion.aigallery",
+        "albums": "com.transsion.aigallery",
+        "images": "com.transsion.aigallery",
+        "camera": "com.android.camera2",
+        "messages": "com.google.android.apps.messaging",
+        "phone": "com.google.android.dialer",
+        "dialer": "com.google.android.dialer",
+        "clock": "com.google.android.deskclock",
+        "calculator": "com.google.android.calculator",
+        "facebook": "com.facebook.katana",
+        "instagram": "com.instagram.android",
+        "tiktok": "com.zhiliaoapp.musically",
+        "spotify": "com.spotify.music",
+        "linkedin": "com.linkedin.android",
+        "foodpanda": "com.global.foodpanda.android",
+        "food panda": "com.global.foodpanda.android",
+        "krave mart": "com.krrave.customer",
+        "kravemart": "com.krrave.customer",
+        "krave": "com.krrave.customer",
+        "zepto": "com.zeptonow.android",
+        "blinkit": "com.grofers.customerapp",
+        "instamart": "in.swiggy.android",
+        "markaz": "com.markaz.android",
+        "zarya": "com.zaryapakistan.app",
+        "sadapay": "pk.com.sadapay",
+        "nayapay": "com.nayapay.wallet",
+        "revolut": "com.revolut.revolut",
+        "cash app": "com.squareup.cash",
+        "indrive": "sinet.startup.inDriver",
+        "indriver": "sinet.startup.inDriver",
+        "careem": "com.careem.acma",
+        "bykea": "com.bykea.passenger",
+        "uber": "com.ubercab",
+        "uber eats": "com.ubercab.eats",
+        "doordash": "com.dd.doordash",
+        "deliveroo": "com.deliveroo.orderapp",
+        "talabat": "com.talabat",
+        "zomato": "com.application.zomato",
+        "kfc": "com.kfc.pakistan",
+        "mcdonalds": "com.mcdonalds.mobileapp",
+        "mcdonald's": "com.mcdonalds.mobileapp",
+        "speedtest": "org.zwanoo.android.speedtest",
+        "classroom": "com.google.android.apps.classroom",
+        "google classroom": "com.google.android.apps.classroom",
+        "13 line quran": "com.quranreading.thirteenlinequran",
+        "thirteen line quran": "com.quranreading.thirteenlinequran",
+        "quran": "com.quranreading.thirteenlinequran",
+        "weather": "com.google.android.apps.weather",
+    }
+    if app_clean in common_apps:
+        pkg = common_apps[app_clean]
+        logger.info(f"Fast match for '{app_name}': {pkg}")
+        if isinstance(package_cache, dict):
+            package_cache[app_name] = pkg
+        return pkg
+
+    try:
+        all_packages = ""
+        try:
+            all_packages = await list_packages_async(ctx=ctx)
+        except Exception:
+            pass
+
+        if "[WebSocket mode]" in all_packages or "not supported" in all_packages:
+            all_packages = ""
+            package_set = set()
+        else:
+            package_set = {p.strip() for p in all_packages.split("\n") if p.strip()}
+
+        if package_set and app_name in package_set:
             if isinstance(package_cache, dict):
                 package_cache[app_name] = app_name
             return app_name
 
-        hopper_output: HopperOutput = await hopper(
-            ctx=ctx,
-            request=(f"I'm looking for the package name of the following app: '{app_name}'"),
-            data=all_packages,
-            use_fallback=use_fallback,
-        )
+        if all_packages:
+            hopper_output: HopperOutput = await hopper(
+                ctx=ctx,
+                request=(f"I'm looking for the package name of the following app: '{app_name}'"),
+                data=all_packages,
+                use_fallback=use_fallback,
+            )
+        else:
+            hopper_output: HopperOutput = await hopper(
+                ctx=ctx,
+                request=(f"Infer the most likely Android package name (e.g. com.example.app) for the application '{app_name}'. Return the package name if known."),
+                data="",
+                use_fallback=use_fallback,
+            )
         if not hopper_output.found or not hopper_output.output:
             if isinstance(package_cache, dict):
                 package_cache[app_name] = None
             return None
 
         package_name = hopper_output.output.strip()
-        if package_name not in package_set:
+        if package_set and package_name not in package_set:
             logger.warning(
                 f"Hopper returned package '{package_name}' for '{app_name}', "
                 "but it is NOT physically installed on the device!"

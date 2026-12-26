@@ -33,6 +33,25 @@ logger = get_logger(__name__)
 
 def create_driver(ctx: "ArtemisContext") -> BaseDeviceDriver:
     """Instantiates the appropriate BaseDeviceDriver based on the runtime context."""
+    # 0. Mobile WebSocket mode — no ADB, communicates with phone over WS.
+    if os.environ.get("ARTEMIS_MOBILE_MODE") == "1":
+        from artemis.drivers.websocket.ws_driver import WebSocketDeviceDriver
+
+        ws_conn = getattr(ctx, "ws_connection", None)
+        pending = getattr(ctx, "_ws_pending_futures", {})
+        if ws_conn is None:
+            logger.warning(
+                "ARTEMIS_MOBILE_MODE=1 but no ws_connection on context — "
+                "the WebSocket gateway must set ctx.ws_connection."
+            )
+        return WebSocketDeviceDriver(
+            device_id=ctx.device.device_id,
+            ws_send=ws_conn.send_text if ws_conn else (lambda x: None),
+            pending_futures=pending,
+            width=ctx.device.device_width,
+            height=ctx.device.device_height,
+        )
+
     # 1. Cloud mode check. Cloud devices are reached through the gateway's
     # RemoteUIAutomatorClient; ARTEMIS_HIERARCHY_BACKEND does not apply there
     # because the Accessibility Helper needs a local adb forward.

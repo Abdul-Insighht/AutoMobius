@@ -53,9 +53,19 @@ def _should_skip_settling(state: State) -> bool:
         last_action = actions[-1]
         action_name = last_action.get("action")
 
-        # Actions that are known to have already completed full wait loops or don't render UI
+        # Actions that are known to have already completed full wait loops or don't cause page-wide layout drift
+        if action_name == "press_key":
+            keycode = str(last_action.get("keycode") or last_action.get("key") or "").upper()
+            if "ENTER" in keycode:
+                return False  # Enter key can trigger search/navigation
+
         skip_actions = {
             "wait_for_delay",
+            "press_key",
+            "input_text",
+            "focus_and_input_text",
+            "update_note",
+            "save_note",
         }
 
         if action_name in skip_actions:
@@ -148,18 +158,60 @@ async def perception_node(state: State, ctx: ArtemisContext) -> dict:
 
     controller = UnifiedMobileController(ctx)
 
-    # 1. Capture screenshot with hybrid settling strategy
+    # 1. Capture screenshot with settling strategy
     if _should_skip_settling(state):
         logger.info("Skipping settling. Retrieving screen data directly...")
         device_data = await controller.get_screen_data()
-        latest_screenshot_b64 = device_data.base64
-        xml_hierarchy = device_data.elements
     else:
-        logger.info("Screen settling required. Delaying 0.4s and capturing screen data...")
-        await asyncio.sleep(0.4)
+        settle_delay = 0.3
+        try:
+            if state and state.structured_decisions:
+                actions = json.loads(state.structured_decisions)
+                if actions and isinstance(actions, list):
+                    last = actions[-1]
+                    target_res = str(last.get("target_resource_id") or "").lower()
+                    target_txt = str(last.get("target_text") or "").lower()
+                    action_act = last.get("action")
+                    if "ime_action" in target_res or target_txt in ("go", "search") or "search" in target_res or action_act == "press_key":
+                        settle_delay = 0.8
+        except Exception:
+            pass
+
+        logger.info(f"Screen settling required. Delaying {settle_delay}s and capturing screen data...")
+        await asyncio.sleep(settle_delay)
         device_data = await controller.get_screen_data()
-        latest_screenshot_b64 = device_data.base64
-        xml_hierarchy = device_data.elements
+
+    # 2. Check for blocking Ad / Interstitial / Video Ad overlay and auto-dismiss
+    ad_info = None
+    try:
+        from artemis.utils.ad_detector import auto_dismiss_ad_if_present, detect_ad_overlay
+        dismissed = await auto_dismiss_ad_if_present(
+            controller,
+            device_data.elements or [],
+            device_data.width,
+            device_data.height,
+        )
+        if dismissed:
+            logger.info("🛡️ Auto-Ad Buster: Ad dismissed! Re-capturing settled screen in 0.3s...")
+            await asyncio.sleep(0.3)
+            device_data = await controller.get_screen_data()
+        
+        # Check if ad is still present or detected (e.g. video countdown)
+        ad_info = detect_ad_overlay(
+            device_data.elements or [],
+            device_data.width,
+            device_data.height,
+        )
+        if ad_info.get("ad_detected"):
+            logger.warning(
+                f"🚨 Ad detected on screen ({ad_info.get('ad_type')}): "
+                f"Close target: {ad_info.get('close_target')}"
+            )
+    except Exception as ad_err:
+        logger.debug(f"Auto-Ad Buster check skipped: {ad_err}")
+
+    latest_screenshot_b64 = device_data.base64
+    xml_hierarchy = device_data.elements
 
     latest_screenshot_bytes = base64.b64decode(latest_screenshot_b64)
 
@@ -226,6 +278,7 @@ async def perception_node(state: State, ctx: ArtemisContext) -> dict:
             "ocr_results": ocr_results,
             "width": device_data.width,
             "height": device_data.height,
+            "ad_info": ad_info,
         },
         "injected_instruction": injected_instruction,
         # sticky_or reducer: once latched True, later False updates keep it True

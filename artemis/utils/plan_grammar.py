@@ -252,10 +252,15 @@ def parse_plan(content: str | None) -> PlanSnapshot:
         for line_no, line in enumerate(content.splitlines()):
             match = CHECKBOX_LINE_RE.match(line)
             if match:
+                st = match.group("status")
+                txt = match.group("text").strip()
+                if st != STATUS_DONE and (txt.startswith("[x]") or txt.startswith("[X]")):
+                    st = STATUS_DONE
+                    txt = txt[3:].strip()
                 item = PlanItem(
                     indent=len(match.group("indent")),
-                    status=match.group("status"),
-                    text=match.group("text").strip(),
+                    status=st,
+                    text=txt,
                     line_no=line_no,
                 )
                 items.append(item)

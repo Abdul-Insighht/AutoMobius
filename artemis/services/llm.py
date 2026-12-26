@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable, Coroutine
 from contextvars import ContextVar, Token
 import functools
 import logging
+import os
 from pathlib import Path
 import re
 import sys
@@ -916,6 +917,12 @@ def get_google_llm(
     include_thoughts: bool | None = None,
     enable_grounding: bool = False,
 ) -> BaseChatModel:
+    if os.environ.get("OPENAI_API_KEY") and not (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY")):
+        return get_openai_llm(
+            model_name="gpt-4o-mini",
+            temperature=temperature,
+            timeout=timeout,
+        )
     ep = ModelEndpoint(
         provider=ModelProvider.GOOGLE,
         model_name=model_name,
@@ -1061,13 +1068,20 @@ def _resolve_endpoint(
         val = getattr(obj, attr, None)
         return val if isinstance(val, expected_type) else None
 
-    provider_val = getattr(cfg, "provider", "google")
-    model_val = getattr(cfg, "model", "gemini-2.5-flash")
+    default_provider = "openai" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "google"
+    default_model = "gpt-4o-mini" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "gemini-2.5-flash"
+    provider_val = getattr(cfg, "provider", None) or default_provider
+    model_val = getattr(cfg, "model", None) or default_model
+
+    max_tokens_val = _get_val(cfg, "max_tokens", int)
+    if max_tokens_val is None and str(name) in ("operator", "checker", "validator"):
+        max_tokens_val = 600  # Default cap to eliminate runaway generation latency on action agents
 
     return ModelEndpoint(
         provider=ModelProvider.from_string(provider_val),
         model_name=str(model_val),
         temperature=_get_val(cfg, "temperature", (int, float)) or 0.0,
+        max_tokens=max_tokens_val,
         timeout_seconds=_get_val(cfg, "timeout", (int, float)) or 60.0,
         thinking_budget=_get_val(cfg, "thinking_budget", int),
         thinking_level=_get_val(cfg, "thinking_level", str),

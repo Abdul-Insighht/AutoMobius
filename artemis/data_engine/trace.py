@@ -200,7 +200,7 @@ class DataEngineCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when LLM starts running (completion API)."""
-        if self.ctx.data_engine:
+        if self.ctx.data_engine and getattr(self.ctx.data_engine, "session_id", None):
             name = serialized.get("name") or "llm"
             self.running_spans[run_id] = {
                 "prompts": prompts,
@@ -228,7 +228,7 @@ class DataEngineCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when Chat Model starts running."""
-        if self.ctx.data_engine:
+        if self.ctx.data_engine and getattr(self.ctx.data_engine, "session_id", None):
             flat_messages = []
             if messages:
                 for msg in messages[0]:
@@ -267,7 +267,7 @@ class DataEngineCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when LLM ends running."""
-        if self.ctx.data_engine:
+        if self.ctx.data_engine and getattr(self.ctx.data_engine, "session_id", None):
             # A background lens call (see ``detached_trace``) belongs to no step:
             # its reply is a compression product, never an agent's reasoning, so
             # it is neither attached to the current step nor recorded as thinking.
@@ -379,7 +379,7 @@ class DataEngineCallbackHandler(BaseCallbackHandler):
         **kwargs: Any,
     ) -> Any:
         """Run when LLM errors."""
-        if self.ctx.data_engine:
+        if self.ctx.data_engine and getattr(self.ctx.data_engine, "session_id", None):
             span_data = self.running_spans.pop(run_id, {})
             messages = span_data.get("messages", [])
             prompts = span_data.get("prompts", [])

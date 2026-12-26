@@ -855,7 +855,7 @@ class UpdateNoteArgs(BaseModel):
     model_config = {"ignored_types": (CyFunctionDetector,)}
     key: str = Field(..., description=UPDATE_NOTE_ARG_KEY_DESC)
     target: str = Field(..., description=UPDATE_NOTE_ARG_TARGET_DESC)
-    replacement: str = Field(..., description=UPDATE_NOTE_ARG_REPLACEMENT_DESC)
+    replacement: str = Field(default="", description=UPDATE_NOTE_ARG_REPLACEMENT_DESC)
 
 
 def wrap_update_note_tool(ctx: ArtemisContext, original_tool):
@@ -863,7 +863,7 @@ def wrap_update_note_tool(ctx: ArtemisContext, original_tool):
     async def wrapped_update_note(
         key: str,
         target: str,
-        replacement: str,
+        replacement: str = "",
         tool_call_id: Annotated[str, InjectedToolCallId] = None,
         state: Annotated[State, InjectedState] = None,
     ):
@@ -948,15 +948,25 @@ def convergence_gate(
         logger.info("No subgoals found in file, ending")
         return _terminal_route()
 
-    if snapshot.all_top_level_done:
+    has_pending = any(item.is_pending for item in snapshot.items)
+    has_active = any(item.is_active for item in snapshot.items)
+    has_blocked = any(item.status == "!" for item in snapshot.items)
+
+    should_terminate = (
+        snapshot.all_top_level_done
+        or has_blocked
+        or (not has_pending and not has_active)
+    )
+
+    if should_terminate:
         user_stopped = bool(getattr(state, "user_stop_requested", False)) if state else False
         if snapshot.continuous_top_level and not user_stopped:
             logger.warning(
-                "All subgoals marked [x] but task plan has a [Loop:continuous]"
+                "All subgoals completed/blocked but task plan has a [Loop:continuous]"
                 " milestone without a user stop signal. Continuing."
             )
             return "continue"
-        logger.info("All subgoals are completed, ending the goal")
+        logger.info("All actionable subgoals completed or blocked, ending the goal")
         return _terminal_route()
 
     return "continue"

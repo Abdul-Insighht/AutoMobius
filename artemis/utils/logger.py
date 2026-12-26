@@ -148,23 +148,23 @@ class ArtemisLogger:
 
         self.logger.addHandler(console_handler)
 
-    def debug(self, message: str, **kwargs):
-        self.logger.debug(message, extra={"log_level": LogLevel.DEBUG}, **kwargs)
+    def debug(self, message: str, *args, **kwargs):
+        self.logger.debug(message, *args, extra={"log_level": LogLevel.DEBUG}, **kwargs)
 
-    def info(self, message: str, **kwargs):
-        self.logger.info(message, extra={"log_level": LogLevel.INFO}, **kwargs)
+    def info(self, message: str, *args, **kwargs):
+        self.logger.info(message, *args, extra={"log_level": LogLevel.INFO}, **kwargs)
 
-    def success(self, message: str, **kwargs):
-        self.logger.info(message, extra={"log_level": LogLevel.SUCCESS}, **kwargs)
+    def success(self, message: str, *args, **kwargs):
+        self.logger.info(message, *args, extra={"log_level": LogLevel.SUCCESS}, **kwargs)
 
-    def warning(self, message: str, **kwargs):
-        self.logger.warning(message, extra={"log_level": LogLevel.WARNING}, **kwargs)
+    def warning(self, message: str, *args, **kwargs):
+        self.logger.warning(message, *args, extra={"log_level": LogLevel.WARNING}, **kwargs)
 
-    def error(self, message: str, **kwargs):
-        self.logger.error(message, extra={"log_level": LogLevel.ERROR}, **kwargs)
+    def error(self, message: str, *args, **kwargs):
+        self.logger.error(message, *args, extra={"log_level": LogLevel.ERROR}, **kwargs)
 
-    def critical(self, message: str, **kwargs):
-        self.logger.critical(message, extra={"log_level": LogLevel.CRITICAL}, **kwargs)
+    def critical(self, message: str, *args, **kwargs):
+        self.logger.critical(message, *args, extra={"log_level": LogLevel.CRITICAL}, **kwargs)
 
     def header(self, message: str, **_kwargs):
         separator = "=" * 60

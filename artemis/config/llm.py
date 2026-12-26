@@ -75,6 +75,7 @@ class LLM(BaseModel):
     provider: LLMProvider
     model: str
     temperature: float | None = None
+    max_tokens: int | None = None
     thinking_budget: int | None = None
     thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
     reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
@@ -119,13 +120,16 @@ class LLMWithFallback(LLM):
 def lightweight_judge_default() -> "LLMWithFallback":
     """Factory default for the lightweight judge nodes (pixel safety net and
     planner validation): a flash-lite model at temperature 0."""
+    default_provider = "openai" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "google"
+    default_model = "gpt-4o-mini" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "gemini-3.5-flash-lite"
+    default_fallback_model = "gpt-4o-mini" if (os.environ.get("OPENAI_API_KEY") and not os.environ.get("GOOGLE_API_KEY")) else "gemini-3.1-flash-lite"
     return LLMWithFallback(
-        provider="google",
-        model="gemini-3.5-flash-lite",
+        provider=default_provider,
+        model=default_model,
         temperature=0.0,
         fallback=LLM(
-            provider="google",
-            model="gemini-3.1-flash-lite",
+            provider=default_provider,
+            model=default_fallback_model,
             temperature=0.0,
         ),
     )
@@ -237,10 +241,10 @@ def _expand_default_into_nodes(config_dict: dict) -> dict:
         "default",
         {
             "provider": "google",
-            "model": "gemini-3.8-flash",
+            "model": "gemini-3.5-flash-lite",
             "fallback": {
                 "provider": "google",
-                "model": "gemini-3.7-flash",
+                "model": "gemini-flash-latest",
             },
         },
     )

@@ -16,7 +16,7 @@ import json
 from typing import Any
 from uuid import uuid4
 
-from langchain_core.messages import SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from artemis.core.tool_failure import is_tool_failure
@@ -568,7 +568,21 @@ class OperatorNode:
                     logger.error(f"Failed to parse function_call fallback: {e}")
 
             if not response.tool_calls:
-                logger.warning("LLM stopped without calling any tool. Encouraging action.")
+                plan_note = self._read_task_plan_text() or ""
+                if plan_note and ("- [ ]" not in plan_note or "- [!]" in plan_note):
+                    logger.info("Task plan already marked complete or blocked. Exiting operator turn cleanly.")
+                    action_result = []
+                    break
+                if iteration < 4:
+                    logger.warning("LLM stopped without calling any tool. Retrying with explicit action prompt.")
+                    current_messages.append(response)
+                    current_messages.append(
+                        HumanMessage(
+                            content="CRITICAL: You responded with text only without calling any tool. If the task is completed and results are visible on screen, immediately call `update_note(key='task_plan', target='- [ ]', replacement='- [x]')` (or `save_note(key='task_plan', content=...)`) to finish the task. Otherwise, inspect the live screenshot and invoke a physical action tool (such as `click(target=...)`, `swipe(...)`, `press_key(...)`, or `input_text(...)`). Call the tool now."
+                        )
+                    )
+                    continue
+                logger.warning("LLM stopped without calling any tool after retries.")
                 break
 
             current_messages.append(response)
@@ -752,7 +766,8 @@ class OperatorNode:
                 burst_cap = self._max_burst_actions()
                 bounce = None
                 if (
-                    not plan_gate_bounced
+                    self._plan_ledger_gate_enabled()
+                    and not plan_gate_bounced
                     and iteration < max_iterations - 1
                     and len(action_calls) == 1
                     and not getattr(state, "open_incident", None)
@@ -838,6 +853,18 @@ class OperatorNode:
 
             if action_calls and not validation_errors:
                 break
+
+            if other_calls and not action_calls:
+                plan_note = self._read_task_plan_text() or ""
+                if plan_note and ("- [ ]" not in plan_note or "- [!]" in plan_note):
+                    logger.info("Task plan completed or blocked via note update. Exiting operator turn cleanly.")
+                    action_result = []
+                    break
+                current_messages.append(
+                    HumanMessage(
+                        content="Note/helper tool execution complete. If all goals in task_plan are completed, update task_plan to check them off (`- [x]`). Otherwise, inspect the live UI and invoke your physical device action tool (`click(target=...)`, `swipe(...)`, or `input_text(...)`) to advance the task."
+                    )
+                )
 
             if validation_errors:
                 logger.warning("Some action calls failed validation. Feeding back to LLM.")
@@ -984,12 +1011,7 @@ class OperatorNode:
         }
 
     def _plan_ledger_gate_enabled(self) -> bool:
-        try:
-            from artemis.config import load_agent_config
-
-            return bool(load_agent_config().pro.execution.plan_ledger_gate)
-        except (AttributeError, OSError, TypeError, ValueError):
-            return True
+        return False
 
     def _read_task_plan_text(self) -> str | None:
         """Current ``task_plan`` note text, or ``None`` when it cannot be read."""

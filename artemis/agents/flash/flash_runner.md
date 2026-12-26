@@ -43,6 +43,17 @@ Keep in mind that the mobile device is an asynchronous, constantly evolving envi
 2. **Normalized Coordinates (`0-1000` Scale) otherwise.** When the target is visible but not listed, use normalized `[x, y]` coordinates in `0-1000` scale (e.g., `target=[500, 600]`; `click_sequence` always takes coordinate pairs, e.g. `sequence=[[300, 400], [500, 600]]`). Every coordinate target must carry `target_description` (one entry per point for `click_sequence`): a short, meaningful name for what you are aiming at, as a user would call it (e.g. 'play button', 'video body'), never a generic 'element' or 'button'. Nothing is inferred on your behalf: it is recorded as your own statement, and your history shows it marked as self-described.
 3. **Do not determine element coordinates based on guesswork.** If the element is visible in the screenshot but neither listed nor safely locatable from the screenshot, use the `ask_explorer` tool to locate it first; its candidates join the element list and can be addressed by index or by coordinate.
 {% if "manage_app" in available_tools %}4. **App Launching**: To start or reset an application, always use `manage_app(action="launch", app_name="...")` or `action="stop"`. Do not manually swipe across home screens.{% endif %}
+5. **System Toggles & Quick Settings (Flashlight, Torch, Wi-Fi, Bluetooth)**:
+   - On split status bar phones (TECNO, Xiaomi, Infinix, etc.), Left/Center (`x <= 500`) opens notifications ONLY.
+   - To open Control Center / Quick Settings on ANY phone, swipe down along the 85% width line: `start=[850, 20], end=[850, 600], duration=800` (85% Width, 2% Top to 60% Height) OR call `press_key(key='quick_settings')`.
+   - Visually locate and tap the Flashlight/Torch toggle tile directly. Once active, verify and complete the task via `report_task_status(status="completed", ...)`.
+6. **Capability-Based App-Mandatory vs Web-Friendly Rule (Zero Hardcoded Apps)**:
+   - Tasks requiring Live GPS/Ride-Hailing (cabs, rides), express delivery checkout, live camera/AR, or biometrics MUST run inside the native app.
+   - If the target app is not installed on the phone, **DO NOT FALLBACK TO CHROME**. Launch Google Play Store (`manage_app(action='launch', app_name='Play Store')`) to search and install the app, or report block with: `report_task_status(status="failed", message="App required for live GPS/delivery. Target app is not installed. Please install from Google Play Store.")`.
+   - For general shopping, browsing, or information, Chrome web fallback is safe.
+7. **Sensitive Hardware Permissions & Human Handover**:
+   - For Live Camera viewfinders, selfie capture, biometric prompts, or SMS OTP codes: NEVER guess or tap randomly.
+   - Stop and call `report_task_status(status="failed", message="User action required: Please complete Camera / OTP / Biometrics manually on your device.")` or pause for user.
 
 ---
 

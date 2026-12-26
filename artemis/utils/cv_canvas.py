@@ -12,12 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
+from typing import Any
 import cv2
+import numpy as np
 
 
 class ImageCanvas:
+    img: np.ndarray
+
     def __init__(self, img_id: str, intermediate_dir: str):
         self.intermediate_dir = intermediate_dir
 
@@ -34,12 +40,13 @@ class ImageCanvas:
         entry = pool[img_id]
         img_path = entry["path"]
 
-        self.img = cv2.imread(img_path)
-        if self.img is None:
+        loaded = cv2.imread(img_path)
+        if loaded is None:
             raise ValueError(f"Failed to read image at {img_path}")
+        self.img = loaded
         self.width, self.height = self._get_resolution()
-        self.transform = entry["transform"].copy()
-        self.annotations = {}
+        self.transform: dict[str, Any] = entry["transform"].copy()
+        self.annotations: dict[str, list[int]] = {}
 
     def _get_resolution(self) -> tuple[int, int]:
         height, width = self.img.shape[:2]
@@ -47,21 +54,21 @@ class ImageCanvas:
 
     def normalized_to_pixel_coords(self, x: float, y: float) -> tuple[int, int]:
         """Convert normalized (0-1000) coordinates to pixel coordinates."""
-        px = int(round(x * self.width / 1000.0))
-        py = int(round(y * self.height / 1000.0))
+        px = round(x * self.width / 1000.0)
+        py = round(y * self.height / 1000.0)
         px = max(0, min(self.width - 1, px))
         py = max(0, min(self.height - 1, py))
         return px, py
 
-    def draw_dot(self, x: int, y: int, label_idx: int, radius: int = 10) -> "ImageCanvas":
+    def draw_dot(self, x: int, y: int, label_idx: int, radius: int = 10) -> ImageCanvas:
         cx, cy = x, y
         # Draw nested white and red circles
         cv2.circle(self.img, (cx, cy), 2 * radius, (255, 255, 255), -1)
         cv2.circle(self.img, (cx, cy), radius, (0, 0, 255), -1)
 
         # Draws text "V{label_idx}" using cv2.putText with PIL-matching offset: (x + 2*radius + 4, y - 22)
-        tx = int(x + 2 * radius + 4)
-        ty = int(y - 22)
+        tx = x + 2 * radius + 4
+        ty = y - 22
         text = f"V{label_idx}"
 
         cv2.putText(
@@ -126,7 +133,7 @@ class ImageCanvas:
         with open(pool_json_path, "w") as f:
             json.dump(pool, f, indent=2)
 
-    def crop(self, x: int, y: int, w: int, h: int):
+    def crop(self, x: int, y: int, w: int, h: int) -> ImageCanvas:
         if w <= 0 or h <= 0:
             raise ValueError("Width and height must be strictly positive.")
 
@@ -145,7 +152,7 @@ class ImageCanvas:
         self.transform["offset_y"] += y / self.transform["scale_y"]
 
         # Transform coordinates inside self.annotations
-        new_annotations = {}
+        new_annotations: dict[str, list[int]] = {}
         new_w = x_end - x
         new_h = y_end - y
         for label, coord in self.annotations.items():
@@ -153,12 +160,12 @@ class ImageCanvas:
             new_px = px - x
             new_py = py - y
             if 0 <= new_px < new_w and 0 <= new_py < new_h:
-                new_annotations[label] = [int(new_px), int(new_py)]
+                new_annotations[label] = [new_px, new_py]
         self.annotations = new_annotations
 
         return self
 
-    def resize_by_factor(self, factor_x: float, factor_y: float = None):
+    def resize_by_factor(self, factor_x: float, factor_y: float | None = None) -> ImageCanvas:
         if factor_x <= 0:
             raise ValueError("Scale factor must be strictly positive.")
         if factor_y is None:
@@ -177,7 +184,7 @@ class ImageCanvas:
         self.transform["scale_y"] *= factor_y
 
         # Transform coordinates inside self.annotations
-        new_annotations = {}
+        new_annotations: dict[str, list[int]] = {}
         for label, coord in self.annotations.items():
             px, py = coord
             new_px = int(px * factor_x)

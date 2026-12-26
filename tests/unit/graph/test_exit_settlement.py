@@ -143,6 +143,24 @@ def test_gate_incomplete_plan_continues(tmp_path):
     assert convergence_gate(_make_state(), ctx) == "continue"
 
 
+def test_gate_routes_exit_when_all_subgoals_completed_or_blocked(tmp_path):
+    _write_plan(
+        tmp_path,
+        "- [x] Step 1\n- [!] USER ACTION REQUIRED: Please add delivery address\n",
+    )
+    ctx = _make_ctx(tmp_path, disable_checker=True)
+    assert convergence_gate(_make_state(), ctx) == "end"
+
+
+def test_gate_routes_exit_when_active_item_has_blocked_child_and_no_pending(tmp_path):
+    _write_plan(
+        tmp_path,
+        "- [x] Step 1\n- [/] Step 2\n  - [!] BLOCKED: Need address\n",
+    )
+    ctx = _make_ctx(tmp_path, disable_checker=True)
+    assert convergence_gate(_make_state(), ctx) == "end"
+
+
 def test_gate_unevaluated_plan_validation_is_not_a_failure(tmp_path):
     """First pass after the Planner node: ``checker_success`` is still None
     (never evaluated). That must not short-circuit the gate — a fully done

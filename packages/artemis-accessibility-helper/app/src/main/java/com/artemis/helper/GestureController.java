@@ -162,6 +162,11 @@ public final class GestureController {
             final GestureDescription gesture,
             long timeoutMs
     ) {
+        final com.artemis.helper.ui.FloatingOrbService orb = com.artemis.helper.ui.FloatingOrbService.getInstance();
+        if (orb != null) {
+            orb.setTouchPassThrough(true);
+        }
+
         final CountDownLatch latch = new CountDownLatch(1);
         final AtomicBoolean result = new AtomicBoolean(false);
 
@@ -172,18 +177,27 @@ public final class GestureController {
                     service.dispatchGesture(gesture, new AccessibilityService.GestureResultCallback() {
                         @Override
                         public void onCompleted(GestureDescription gestureDescription) {
+                            if (orb != null) {
+                                orb.setTouchPassThrough(false);
+                            }
                             result.set(true);
                             latch.countDown();
                         }
 
                         @Override
                         public void onCancelled(GestureDescription gestureDescription) {
+                            if (orb != null) {
+                                orb.setTouchPassThrough(false);
+                            }
                             result.set(false);
                             latch.countDown();
                         }
                     }, null);
                 } catch (Throwable t) {
                     Log.w(TAG, "dispatchGesture threw exception", t);
+                    if (orb != null) {
+                        orb.setTouchPassThrough(false);
+                    }
                     result.set(false);
                     latch.countDown();
                 }
@@ -191,8 +205,15 @@ public final class GestureController {
         });
 
         try {
-            return latch.await(timeoutMs, TimeUnit.MILLISECONDS) && result.get();
+            boolean done = latch.await(timeoutMs, TimeUnit.MILLISECONDS) && result.get();
+            if (orb != null) {
+                orb.setTouchPassThrough(false);
+            }
+            return done;
         } catch (InterruptedException e) {
+            if (orb != null) {
+                orb.setTouchPassThrough(false);
+            }
             return false;
         }
     }

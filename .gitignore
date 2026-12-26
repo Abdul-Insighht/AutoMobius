@@ -87,6 +87,7 @@ yarn-error.log*
 # Artemis Runtime & Telemetry
 traces/
 scratch/
+notes/
 .artemis_paused
 .artemis_server.json
 *.log

@@ -8,12 +8,14 @@
   // ------------------------------------------------------------------------------
   "default": {
     "provider": "google",
-    "model": "gemini-3.8-flash",
-    "thinking_level": "medium",
+    "model": "gemini-2.5-flash",
+    "thinking_level": "minimal",
+    "thinking_budget": 0,
     "fallback": {
       "provider": "google",
-      "model": "gemini-3.7-flash",
-      "thinking_level": "medium"
+      "model": "gemini-3.1-flash-lite",
+      "thinking_level": "minimal",
+      "thinking_budget": 0
     }
   },
 
@@ -23,13 +25,13 @@
   "presets": {
     "gemini-flagship": {
       "provider": "google",
-      "model": "gemini-3.8-flash",
-      "fallback": { "provider": "google", "model": "gemini-3.7-flash" }
+      "model": "gemini-2.5-flash",
+      "fallback": { "provider": "google", "model": "gemini-3.1-flash-lite" }
     },
     "gemini-flash": {
       "provider": "google",
       "model": "gemini-2.5-flash",
-      "fallback": { "provider": "google", "model": "gemini-2.0-flash" }
+      "fallback": { "provider": "google", "model": "gemini-3.1-flash-lite" }
     },
     "openai-gpt4o": {
       "provider": "openai",
@@ -38,8 +40,8 @@
     },
     "cost-saving": {
       "provider": "google",
-      "model": "gemini-3.5-flash-lite",
-      "fallback": { "provider": "google", "model": "gemini-3.1-flash-lite" }
+      "model": "gemini-3.1-flash-lite",
+      "fallback": { "provider": "google", "model": "gemini-2.5-flash" }
     },
     "local-ollama": {
       "provider": "openai",
@@ -54,13 +56,23 @@
   "nodes": {
     // 🧠 Planner: High-level goal decomposition and strategic step planning
     "planner": {
-      "thinking_level": "high"
+      "model": "gemini-2.5-flash",
+      "thinking_level": "minimal",
+      "thinking_budget": 0
     },
 
     // 🎯 Operator: Screen perception, element interaction, and direct execution
     "operator": {
-      "thinking_level": "medium",
-      "include_thoughts": true
+      "model": "gemini-2.5-flash",
+      "thinking_level": "minimal",
+      "thinking_budget": 0,
+      "include_thoughts": false,
+      "fallback": {
+        "provider": "google",
+        "model": "gemini-3.1-flash-lite",
+        "thinking_level": "minimal",
+        "thinking_budget": 0
+      }
     },
 
     // 🎬 Video Analyzer: Multimodal screen recording verification and temporal analysis
@@ -95,7 +107,7 @@
 
     // 🔽 Hopper: Fast lightweight package name locator
     "hopper": {
-      "model": "gemini-3.5-flash-lite",
+      "model": "gemini-2.5-flash",
       "fallback": {
         "provider": "google",
         "model": "gemini-3.1-flash-lite"
@@ -125,7 +137,7 @@
     }
     // 🎯 Planner Validation: Advisory review of milestone changes.
     // Defaults to the same lightweight model as the pixel safety net
-    // (gemini-3.5-flash-lite, temperature 0); add "planner_validation": {...} here to override.
+    // (gemini-2.5-flash, temperature 0); add "planner_validation": {...} here to override.
   },
 
   // ------------------------------------------------------------------------------
@@ -145,7 +157,7 @@
       // replacing images only after strictly objective, high-density summaries are ready.
       "step_summarizer": {
         "enabled": true, // Whether background step summarization is active
-        "model": "gemini-3.5-flash-lite", // Lightweight model for fast background inference
+        "model": "gemini-2.5-flash", // Lightweight model for fast background inference
         "prune_history_xml": true // Prune outdated heavy XML trees from historical steps
       }
     },

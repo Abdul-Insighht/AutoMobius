@@ -1,0 +1,67 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ============================================================
+# Artemis Mobile Mode — Cloud Backend Docker Image
+# ============================================================
+# Runs the FastAPI WebSocket gateway that the mobile app connects
+# to over the internet / LAN.  ADB is NOT required in this mode.
+#
+# Build:
+#   docker build -f Dockerfile.mobile -t artemis-mobile:latest .
+#
+# Run locally:
+#   docker run -p 8000:8000 -e GOOGLE_API_KEY=your-key artemis-mobile:latest
+#
+# ============================================================
+
+FROM python:3.12-slim AS wheel-builder
+
+WORKDIR /build
+COPY artemis/ ./artemis/
+COPY apps/ ./apps/
+COPY mcp_server/ ./mcp_server/
+COPY packages/artemis-client/ ./packages/artemis-client/
+COPY config/ ./config/
+COPY pyproject.toml setup.py README.md LICENSE ./
+
+# Build wheels for the runtime image.
+RUN python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels ./packages/artemis-client \
+    && python -m pip wheel --no-cache-dir --no-deps --wheel-dir /wheels .
+
+
+FROM python:3.12-slim
+
+WORKDIR /app
+
+# Minimal system deps — no ADB, no scrcpy, no ffmpeg needed
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=wheel-builder /wheels/ /wheels/
+RUN pip install --no-cache-dir /wheels/artemis_client-*.whl \
+    && pip install --no-cache-dir /wheels/artemis-*.whl \
+    && rm -rf /wheels
+
+ENV PYTHONUNBUFFERED=1
+ENV ARTEMIS_APP_DIR=/app
+ENV ARTEMIS_MOBILE_MODE=1
+ENV PORT=8000
+
+EXPOSE 8000
+
+# WebSocket gateway as the default entrypoint
+CMD ["uvicorn", "artemis.interfaces.ws_gateway:app", "--host", "0.0.0.0", "--port", "8000"]

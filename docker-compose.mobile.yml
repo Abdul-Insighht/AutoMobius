@@ -1,0 +1,28 @@
+version: '3.8'
+
+# ============================================================
+# Artemis Mobile Mode — Docker Compose
+# ============================================================
+# Usage:
+#   docker-compose -f docker-compose.mobile.yml up --build
+# ============================================================
+
+services:
+  artemis-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.mobile
+    ports:
+      - "8000:8000"
+    environment:
+      - ARTEMIS_MOBILE_MODE=1
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      # Optional: Override LLM model
+      # - ARTEMIS_DEFAULT_MODEL=gemini-2.5-flash
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
